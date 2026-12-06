@@ -60,7 +60,7 @@ function createWindow() {
     height,
     minWidth: Math.min(960, width),
     minHeight: Math.min(620, height),
-    backgroundColor: '#080b10',
+    backgroundColor: '#0a0a0a',
     title: 'Duplic',
     show: false,
     autoHideMenuBar: true,
