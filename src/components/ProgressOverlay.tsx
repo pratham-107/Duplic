@@ -1,8 +1,16 @@
-import { useRef } from "react";
 import type { ScanProgress } from "../types";
-import { useModalFocus } from "../lib/useModalFocus";
 import { formatCount } from "../lib/format";
-import { CloseIcon, SparkleIcon } from "./Icons";
+import { Sparkles, X } from "lucide-react";
+import { Button } from "./ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Progress } from "./ui/progress";
 
 interface ProgressOverlayProps {
   progress: ScanProgress;
@@ -10,64 +18,55 @@ interface ProgressOverlayProps {
 }
 
 export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useModalFocus(overlayRef);
-
   const hasTotal = progress.total > 0;
   const percent = hasTotal
     ? Math.min(100, Math.round((progress.processed / progress.total) * 100))
     : 0;
 
   return (
-    <div
-      ref={overlayRef}
-      className="overlay overlay--progress"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="scan-progress-title"
-      tabIndex={-1}
-    >
-      <div className="progress-card">
-        <div className="progress-card__icon">
-          <SparkleIcon width={26} height={26} />
-        </div>
-
-        <div className="progress-card__copy">
-          <span className="eyebrow">Scanning locally</span>
-          <h2 id="scan-progress-title">{progress.phase}</h2>
-          <p>
-            {hasTotal
-              ? `${formatCount(progress.processed, "photo")} of ${formatCount(
-                  progress.total,
-                  "photo",
-                )}`
-              : "Looking through your folders…"}
-          </p>
-        </div>
-
-        <div
-          className={`progress-track${hasTotal ? "" : " progress-track--indeterminate"}`}
-        >
-          <div
-            className="progress-track__fill"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-
-        <div className="progress-card__footer">
-          <span>
-            {hasTotal ? `${percent}% complete` : "This may take a moment"}
+    <Dialog open onOpenChange={() => undefined}>
+      <DialogContent
+        showCloseButton={false}
+        className="max-w-md"
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
+      >
+        <DialogHeader className="items-center text-center">
+          <span className="mb-2 grid size-14 place-items-center rounded-full bg-brand/15 text-brand">
+            <Sparkles className="size-6" />
           </span>
-          <button
-            type="button"
-            className="button button--ghost button--small"
-            onClick={onCancel}
-          >
-            <CloseIcon width={14} height={14} />
-            Cancel
-          </button>
+          <DialogTitle className="text-lg">Scanning locally</DialogTitle>
+          <DialogDescription>{progress.phase}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-2">
+          <Progress
+            value={percent}
+            aria-label="Scan progress"
+            className={hasTotal ? "" : "animate-pulse"}
+          />
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              {hasTotal
+                ? `${formatCount(progress.processed, "photo")} of ${formatCount(
+                    progress.total,
+                    "photo",
+                  )}`
+                : "Looking through your folders…"}
+            </span>
+            <span className="tabular-nums">
+              {hasTotal ? `${percent}%` : "Please wait"}
+            </span>
+          </div>
         </div>
-      </div>
-    </div>
+
+        <DialogFooter className="sm:justify-center">
+          <Button variant="ghost" size="sm" onClick={onCancel} className="gap-1.5">
+            <X className="size-3.5" />
+            Cancel scan
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -72,6 +72,10 @@ npm run test:perf
 
 On the development machine, the first 5,000-photo scan took about 94 seconds (roughly 53 photos/sec), and the cached rescan took about 1.4 seconds.
 
+## UI
+
+The renderer uses **Tailwind CSS v4** and **shadcn/ui** with the `luma` preset (neutral palette, Inter, Lucide icons). Primitives live in `src/components/ui` and were generated with the shadcn CLI. The app renders in dark mode and keeps the original lime brand accent for selection and "Keep" indicators.
+
 ## Project layout
 
 ```text
@@ -81,9 +85,11 @@ electron/
   photo-core.cjs  Folder walker, hashing, thumbnails, grouping
 src/
   App.tsx         Main UI and scan flow
+  index.css       Tailwind CSS v4 entry and shadcn theme tokens
   components/     Group cards, photo tiles, dialogs
+  components/ui/  shadcn/Radix primitives
   lib/format.ts   Formatting helpers
-  styles.css      App styling
+  lib/utils.ts    Class-name helper
 scripts/
   test-core.cjs    Core duplicate-detection test
   perf-test.cjs    5,000-photo performance test

@@ -1,6 +1,10 @@
 import type { DuplicateGroup, Photo } from "../types";
 import { formatBytes, formatCount } from "../lib/format";
-import { CopyIcon, LayersIcon } from "./Icons";
+import { cn } from "../lib/utils";
+import { Check, Copy, Layers, X } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { PhotoTile } from "./PhotoTile";
 
 interface GroupCardProps {
@@ -24,71 +28,79 @@ export function GroupCard({
     (count, member) => count + (selectedIds.has(member.id) ? 1 : 0),
     0,
   );
+  const isExact = group.kind === "exact";
 
   return (
-    <section className={`group-card group-card--${group.kind}`}>
-      <header className="group-card__header">
-        <div className="group-card__identity">
-          <span className={`kind-icon kind-icon--${group.kind}`}>
-            {group.kind === "exact" ? (
-              <CopyIcon width={18} height={18} />
-            ) : (
-              <LayersIcon width={18} height={18} />
+    <Card>
+      <CardHeader className="items-start gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className={cn(
+              "grid size-10 shrink-0 place-items-center rounded-2xl",
+              isExact ? "bg-brand/15 text-brand" : "bg-muted text-muted-foreground",
             )}
+          >
+            {isExact ? <Copy className="size-4.5" /> : <Layers className="size-4.5" />}
           </span>
 
-          <div>
-            <div className="group-card__title-row">
-              <h3>
-                {group.kind === "exact" ? "Exact duplicates" : "Similar photos"}
-              </h3>
-              <span className={`kind-pill kind-pill--${group.kind}`}>
-                {group.kind === "exact" ? "100% match" : "Visual match"}
-              </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-base">
+                {isExact ? "Exact duplicates" : "Similar photos"}
+              </CardTitle>
+              <Badge variant={isExact ? "secondary" : "outline"} className="gap-1">
+                {isExact ? "100% match" : "Visual match"}
+              </Badge>
             </div>
-            <p>
-              {formatCount(group.members.length, "photo")}
-              <span className="dot-separator">·</span>
-              {formatBytes(group.totalSize)} total
-              <span className="dot-separator">·</span>
-              up to {formatBytes(group.reclaimableBytes)} reclaimable
-            </p>
+            <CardDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{formatCount(group.members.length, "photo")}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatBytes(group.totalSize)} total</span>
+              <span aria-hidden="true">·</span>
+              <span>up to {formatBytes(group.reclaimableBytes)} reclaimable</span>
+            </CardDescription>
           </div>
         </div>
 
-        <div className="group-card__actions">
+        <CardAction>
           {selectedCount > 0 ? (
-            <button
-              type="button"
-              className="button button--ghost button--small"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => onClearGroup(group)}
+              className="gap-1.5"
             >
+              <X className="size-3.5" />
               Clear {selectedCount}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              className="button button--soft button--small"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => onSelectDuplicates(group)}
+              className="gap-1.5"
             >
+              <Check className="size-3.5" />
               Select duplicates
-            </button>
+            </Button>
           )}
-        </div>
-      </header>
+        </CardAction>
+      </CardHeader>
 
-      <div className="photo-grid">
-        {group.members.map((photo) => (
-          <PhotoTile
-            key={photo.id}
-            photo={photo}
-            selected={selectedIds.has(photo.id)}
-            recommended={photo.id === group.recommendedId}
-            onToggle={onToggle}
-            onPreview={onPreview}
-          />
-        ))}
-      </div>
-    </section>
+      <CardContent>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          {group.members.map((photo) => (
+            <PhotoTile
+              key={photo.id}
+              photo={photo}
+              selected={selectedIds.has(photo.id)}
+              recommended={photo.id === group.recommendedId}
+              onToggle={onToggle}
+              onPreview={onPreview}
+            />
+          ))}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

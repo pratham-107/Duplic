@@ -1,7 +1,16 @@
-import { useEffect, useRef } from "react";
-import { useModalFocus } from "../lib/useModalFocus";
 import { formatBytes, formatCount } from "../lib/format";
-import { TrashIcon, WarningIcon } from "./Icons";
+import { Trash2, TriangleAlert } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogMedia,
+  AlertDialogTitle,
+} from "./ui/alert-dialog";
 
 interface ConfirmDialogProps {
   count: number;
@@ -18,75 +27,63 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useModalFocus(dialogRef);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onCancel();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, onCancel]);
-
   return (
-    <div
-      className="overlay overlay--modal"
-      role="presentation"
-      onClick={busy ? undefined : onCancel}
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onCancel();
+      }}
     >
-      <div
-        ref={dialogRef}
-        className="confirm-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}
+      <AlertDialogContent
+        onEscapeKeyDown={(event) => {
+          if (busy) {
+            event.preventDefault();
+            return;
+          }
+          onCancel();
+        }}
       >
-        <div className="confirm-dialog__icon">
-          <WarningIcon width={24} height={24} />
-        </div>
+        <AlertDialogHeader>
+          <AlertDialogMedia className="bg-destructive/10 text-destructive">
+            <TriangleAlert />
+          </AlertDialogMedia>
+          <AlertDialogTitle>
+            Move {formatCount(count, "photo")} to the Recycle Bin?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            This will free up about <strong>{formatBytes(bytes)}</strong>. The files are moved to
+            the Windows Recycle Bin, not permanently deleted, so you can restore them later if
+            needed.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
 
-        <span className="eyebrow">Safe deletion</span>
-        <h2 id="confirm-title">
-          Move {formatCount(count, "photo")} to the Recycle Bin?
-        </h2>
-        <p>
-          This will free up about <strong>{formatBytes(bytes)}</strong>. The
-          files are moved to the Windows Recycle Bin, not permanently deleted,
-          so you can restore them later if needed.
-        </p>
-
-        <div className="confirm-dialog__summary">
-          <span>
-            <TrashIcon width={16} height={16} />
+        <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-muted/40 px-3 py-2 text-sm">
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <Trash2 className="size-4" />
             {formatCount(count, "file")} selected
           </span>
-          <span>{formatBytes(bytes)}</span>
+          <span className="font-medium tabular-nums">{formatBytes(bytes)}</span>
         </div>
 
-        <div className="confirm-dialog__actions">
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={onCancel}
-            disabled={busy}
-          >
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy} onClick={onCancel}>
             Cancel
-          </button>
-          <button
-            type="button"
-            className="button button--danger"
-            onClick={onConfirm}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
             disabled={busy}
+            className="gap-2"
+            onClick={(event) => {
+              // Keep the dialog open while the move is in progress.
+              event.preventDefault();
+              if (!busy) onConfirm();
+            }}
           >
-            <TrashIcon width={16} height={16} />
+            <Trash2 className="size-4" />
             {busy ? "Moving…" : "Move to Recycle Bin"}
-          </button>
-        </div>
-      </div>
-    </div>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

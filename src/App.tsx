@@ -1,27 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  FolderOpen,
+  HardDrive,
+  Image as ImageIcon,
+  Images,
+  Layers,
+  ScanSearch,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import type { DuplicateGroup, Photo, ScanProgress, ScanResult } from './types';
 import { formatBytes, formatCount, shortPath } from './lib/format';
-import {
-  CheckIcon,
-  CopyIcon,
-  FolderIcon,
-  ImageIcon,
-  LayersIcon,
-  LogoMark,
-  ShieldIcon,
-  SlidersIcon,
-  SparkleIcon,
-  TrashIcon,
-  WarningIcon,
-} from './components/Icons';
+import { cn } from './lib/utils';
+import { LogoMark } from './components/Icons';
 import { GroupCard } from './components/GroupCard';
 import { ProgressOverlay } from './components/ProgressOverlay';
 import { PreviewModal } from './components/PreviewModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import { Card, CardContent } from './components/ui/card';
+import { Slider } from './components/ui/slider';
+import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
+import { Toaster } from './components/ui/sonner';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from './components/ui/tooltip';
 
 type Filter = 'all' | 'exact' | 'similar';
-type Toast = { message: string; tone: 'default' | 'error' };
+type ToastTone = 'default' | 'error';
 
 function App() {
   const [state, setState] = useState<ScanResult | null>(null);
@@ -34,12 +50,15 @@ function App() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [trashing, setTrashing] = useState(false);
   const [regrouping, setRegrouping] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
   const regroupRequest = useRef(0);
   const didAutoScan = useRef(false);
 
-  const showToast = useCallback((message: string, tone: Toast['tone'] = 'default') => {
-    setToast({ message, tone });
+  const showToast = useCallback((message: string, tone: ToastTone = 'default') => {
+    if (tone === 'error') {
+      toast.error(message);
+    } else {
+      toast.success(message);
+    }
   }, []);
 
   useEffect(() => {
@@ -69,13 +88,6 @@ function App() {
       unsubscribe();
     };
   }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-
-    const timer = window.setTimeout(() => setToast(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   useEffect(() => {
     if (!state || scanning) return;
@@ -319,143 +331,178 @@ function App() {
   }, []);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand__mark">
-            <LogoMark width={22} height={22} />
-          </span>
-          <span className="brand__copy">
-            <strong>Duplic</strong>
-            <span>Local photo cleanup</span>
-          </span>
-        </div>
+    <div className="relative flex min-h-screen flex-col bg-background">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[28rem] bg-[radial-gradient(50rem_28rem_at_18%_-10%,color-mix(in_oklch,var(--brand)_12%,transparent),transparent),radial-gradient(42rem_24rem_at_88%_-6%,color-mix(in_oklch,var(--ring)_12%,transparent),transparent)]"
+      />
 
-        <div className="topbar__right">
-          {state && (
-            <div className="folder-chip" title={state.root}>
-              <FolderIcon width={15} height={15} />
-              <span>{shortPath(state.root, 46)}</span>
+      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-5">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-2xl bg-brand text-brand-foreground shadow-sm">
+              <LogoMark width={20} height={20} />
+            </span>
+            <div className="leading-tight">
+              <p className="text-sm font-semibold tracking-tight">Duplic</p>
+              <p className="text-[11px] text-muted-foreground">Local photo cleanup</p>
             </div>
-          )}
+          </div>
 
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={handleChooseFolder}
-            disabled={scanning}
-          >
-            <FolderIcon width={16} height={16} />
-            {state ? 'Scan another folder' : 'Choose a folder'}
-          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            {state && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="hidden min-w-0 items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:flex">
+                    <FolderOpen className="size-3.5 shrink-0" />
+                    <span className="truncate">{shortPath(state.root, 44)}</span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-sm break-all">{state.root}</TooltipContent>
+              </Tooltip>
+            )}
+
+            <Button
+              onClick={handleChooseFolder}
+              disabled={scanning}
+              className="gap-2"
+            >
+              <FolderOpen className="size-4" />
+              <span className="hidden sm:inline">
+                {state ? 'Scan another folder' : 'Choose a folder'}
+              </span>
+              <span className="sm:hidden">Scan</span>
+            </Button>
+          </div>
         </div>
       </header>
 
-      <main className="main">
+      <main className="relative mx-auto w-full max-w-6xl flex-1 px-5 pb-36 pt-8">
         {!state ? (
           <EmptyState onChoose={handleChooseFolder} />
         ) : (
           <>
-            <section className="summary">
-              <div className="summary__copy">
-                <span className="eyebrow">
-                  <SparkleIcon width={14} height={14} />
-                  Scan complete
-                </span>
-                <h1>
-                  {state.groups.length > 0
-                    ? 'A cleaner photo library is a few clicks away.'
-                    : 'No duplicates found. Your library is already tidy.'}
-                </h1>
-                <p>
-                  {state.groups.length > 0
-                    ? 'Review each group, keep the best shot, and send the rest to the Recycle Bin.'
-                    : 'Duplic compared every photo locally. Nothing is uploaded anywhere.'}
-                </p>
-              </div>
-
-              <div className="stat-grid">
-                <StatCard
-                  icon={<ImageIcon width={18} height={18} />}
-                  label="Photos scanned"
-                  value={state.items.length.toLocaleString()}
-                  note={formatBytes(state.totalBytes)}
-                />
-                <StatCard
-                  icon={<CopyIcon width={18} height={18} />}
-                  label="Duplicate groups"
-                  value={state.groups.length.toLocaleString()}
-                  note={`${exactGroupCount} exact · ${similarGroupCount} similar`}
-                />
-                <StatCard
-                  icon={<TrashIcon width={18} height={18} />}
-                  label="Space reclaimable"
-                  value={formatBytes(totalReclaimable)}
-                  note={state.errors.length > 0 ? `${state.errors.length} files skipped` : 'Safe to review'}
-                  accent
-                />
-              </div>
+            <section className="mb-6">
+              <Badge
+                variant="outline"
+                className="gap-1.5 border-brand/30 bg-brand/10 text-brand"
+              >
+                <Sparkles className="size-3.5" />
+                Scan complete
+              </Badge>
+              <h1 className="mt-3 max-w-3xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+                {state.groups.length > 0
+                  ? 'A cleaner photo library is a few clicks away.'
+                  : 'No duplicates found. Your library is already tidy.'}
+              </h1>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+                {state.groups.length > 0
+                  ? 'Review each group, keep the best shot, and send the rest to the Recycle Bin.'
+                  : 'Duplic compared every photo locally. Nothing is uploaded anywhere.'}
+              </p>
             </section>
 
-            <section className="toolbar">
-              <div className="filter-tabs" role="tablist" aria-label="Duplicate type">
-                <FilterTab
-                  active={filter === 'all'}
-                  label="All groups"
-                  count={state.groups.length}
-                  onClick={() => setFilter('all')}
-                />
-                <FilterTab
-                  active={filter === 'exact'}
-                  label="Exact"
-                  count={exactGroupCount}
-                  onClick={() => setFilter('exact')}
-                />
-                <FilterTab
-                  active={filter === 'similar'}
-                  label="Similar"
-                  count={similarGroupCount}
-                  onClick={() => setFilter('similar')}
-                />
-              </div>
-
-              <div className="toolbar__actions">
-                <div className="sensitivity">
-                  <div className="sensitivity__label">
-                    <SlidersIcon width={14} height={14} />
-                    <span>Match sensitivity</span>
-                    <strong>{threshold}</strong>
-                  </div>
-                  <input
-                    type="range"
-                    min={2}
-                    max={20}
-                    step={1}
-                    value={threshold}
-                    onChange={(event) => setThreshold(Number(event.target.value))}
-                    aria-label="Match sensitivity"
-                  />
-                  <div className="sensitivity__scale">
-                    <span>Strict</span>
-                    <span>{regrouping ? 'Updating…' : 'Loose'}</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="button button--soft"
-                  onClick={handleSelectAllVisible}
-                  disabled={visibleGroups.length === 0}
-                >
-                  <CheckIcon width={16} height={16} />
-                  Select duplicates
-                </button>
-              </div>
+            <section className="mb-6 grid gap-3 sm:grid-cols-3">
+              <StatCard
+                icon={<Images className="size-4" />}
+                label="Photos scanned"
+                value={state.items.length.toLocaleString()}
+                note={formatBytes(state.totalBytes)}
+              />
+              <StatCard
+                icon={<Copy className="size-4" />}
+                label="Duplicate groups"
+                value={state.groups.length.toLocaleString()}
+                note={`${exactGroupCount} exact · ${similarGroupCount} similar`}
+              />
+              <StatCard
+                icon={<HardDrive className="size-4" />}
+                label="Space reclaimable"
+                value={formatBytes(totalReclaimable)}
+                note={
+                  state.errors.length > 0
+                    ? `${state.errors.length} files skipped`
+                    : 'Safe to review'
+                }
+                accent
+              />
             </section>
 
-            <section className="groups">
+            <section className="mb-6">
+              <Card size="sm">
+                <CardContent className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                  <Tabs
+                    value={filter}
+                    onValueChange={(value) => setFilter(value as Filter)}
+                  >
+                    <TabsList>
+                      <TabsTrigger value="all" className="gap-2">
+                        All groups
+                        <Badge variant="secondary" className="tabular-nums">
+                          {state.groups.length}
+                        </Badge>
+                      </TabsTrigger>
+                      <TabsTrigger value="exact" className="gap-2">
+                        Exact
+                        <Badge variant="secondary" className="tabular-nums">
+                          {exactGroupCount}
+                        </Badge>
+                      </TabsTrigger>
+                      <TabsTrigger value="similar" className="gap-2">
+                        Similar
+                        <Badge variant="secondary" className="tabular-nums">
+                          {similarGroupCount}
+                        </Badge>
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+                    <div className="w-full sm:w-60">
+                      <div className="mb-2 flex items-center justify-between gap-3">
+                        <span className="flex items-center gap-1.5 text-xs font-medium">
+                          <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                          Match sensitivity
+                        </span>
+                        <Badge variant="secondary" className="tabular-nums">
+                          {threshold}
+                        </Badge>
+                      </div>
+                      <Slider
+                        value={[threshold]}
+                        min={2}
+                        max={20}
+                        step={1}
+                        onValueChange={([value]) => setThreshold(value)}
+                        aria-label="Match sensitivity"
+                      />
+                      <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
+                        <span>Strict</span>
+                        <span>{regrouping ? 'Updating…' : 'Loose'}</span>
+                      </div>
+                    </div>
+
+                    <Button
+                      variant="secondary"
+                      onClick={handleSelectAllVisible}
+                      disabled={visibleGroups.length === 0}
+                      className="gap-2"
+                    >
+                      <Check className="size-4" />
+                      Select duplicates
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </section>
+
+            <section className="space-y-4">
               {visibleGroups.length === 0 ? (
-                <NoResults filter={filter} hasGroups={state.groups.length > 0} onShowAll={() => setFilter('all')} />
+                <NoResults
+                  filter={filter}
+                  hasGroups={state.groups.length > 0}
+                  onShowAll={() => setFilter('all')}
+                />
               ) : (
                 visibleGroups.map((group) => (
                   <GroupCard
@@ -475,36 +522,45 @@ function App() {
       </main>
 
       {selectedPhotos.length > 0 && (
-        <div className={`selection-bar${fullySelectedGroups.length > 0 ? ' selection-bar--warning' : ''}`}>
-          <div className="selection-bar__summary">
-            {fullySelectedGroups.length > 0 ? (
-              <>
-                <WarningIcon width={18} height={18} />
-                <span>Keep at least one photo in every group before deleting.</span>
-              </>
-            ) : (
-              <>
-                <span className="selection-bar__count">
-                  {formatCount(selectedPhotos.length, 'photo')} selected
-                </span>
-                <span className="selection-bar__size">{formatBytes(selectedBytes)}</span>
-              </>
+        <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-4">
+          <div
+            className={cn(
+              'mx-auto flex w-full max-w-3xl flex-col gap-3 rounded-4xl border bg-popover/95 p-3 shadow-2xl backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between',
+              fullySelectedGroups.length > 0
+                ? 'border-destructive/40'
+                : 'border-border/70'
             )}
-          </div>
+          >
+            <div className="flex min-w-0 items-center gap-2 px-2">
+              {fullySelectedGroups.length > 0 ? (
+                <p className="flex items-center gap-2 text-sm text-destructive">
+                  <AlertTriangle className="size-4 shrink-0" />
+                  Keep at least one photo in every group before deleting.
+                </p>
+              ) : (
+                <>
+                  <span className="text-sm font-medium">
+                    {formatCount(selectedPhotos.length, 'photo')} selected
+                  </span>
+                  <Badge variant="secondary">{formatBytes(selectedBytes)}</Badge>
+                </>
+              )}
+            </div>
 
-          <div className="selection-bar__actions">
-            <button type="button" className="button button--ghost" onClick={handleClearSelection}>
-              Clear
-            </button>
-            <button
-              type="button"
-              className="button button--danger"
-              onClick={handleRequestTrash}
-              disabled={fullySelectedGroups.length > 0}
-            >
-              <TrashIcon width={16} height={16} />
-              Move to Recycle Bin
-            </button>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="ghost" onClick={handleClearSelection}>
+                Clear
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={handleRequestTrash}
+                disabled={fullySelectedGroups.length > 0}
+                className="gap-2"
+              >
+                <Trash2 className="size-4" />
+                Move to Recycle Bin
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -530,71 +586,78 @@ function App() {
         />
       )}
 
-      {toast && (
-        <div className={`toast${toast.tone === 'error' ? ' toast--error' : ''}`} role="status">
-          {toast.tone === 'error' ? (
-            <WarningIcon width={16} height={16} />
-          ) : (
-            <CheckIcon width={16} height={16} />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
+      <Toaster theme="dark" position="bottom-right" />
     </div>
   );
 }
 
 function EmptyState({ onChoose }: { onChoose: () => void }) {
+  const features = [
+    {
+      icon: <Copy className="size-4" />,
+      title: 'Exact duplicates',
+      description: 'Byte-for-byte matches found with SHA-256.',
+    },
+    {
+      icon: <Layers className="size-4" />,
+      title: 'Near duplicates',
+      description: 'Resized and re-saved photos caught too.',
+    },
+    {
+      icon: <ShieldCheck className="size-4" />,
+      title: 'Recycle Bin safe',
+      description: 'Nothing is permanently deleted.',
+    },
+  ];
+
   return (
-    <section className="empty-state">
-      <div className="empty-state__visual" aria-hidden="true">
-        <div className="photo-stack photo-stack--back">
-          <span />
-        </div>
-        <div className="photo-stack photo-stack--middle">
-          <span />
-        </div>
-        <div className="photo-stack photo-stack--front">
-          <div className="photo-stack__sun" />
-          <div className="photo-stack__hill photo-stack__hill--one" />
-          <div className="photo-stack__hill photo-stack__hill--two" />
-          <div className="photo-stack__badge">
-            <CheckIcon width={15} height={15} />
+    <section className="mx-auto flex max-w-3xl flex-col items-center py-6 text-center sm:py-8">
+      <div className="relative mb-6 h-32 w-52" aria-hidden="true">
+        <div className="absolute left-10 top-1 h-26 w-38 -rotate-6 rounded-3xl border border-border/70 bg-card shadow-xl" />
+        <div className="absolute left-5 top-3 h-26 w-38 rotate-3 rounded-3xl border border-border/70 bg-card shadow-xl" />
+        <div className="absolute left-1 top-6 grid h-26 w-38 place-items-center rounded-3xl border border-brand/40 bg-brand/10 shadow-2xl">
+          <div className="grid size-12 place-items-center rounded-2xl bg-brand text-brand-foreground shadow-lg">
+            <Check className="size-6" strokeWidth={2.4} />
           </div>
         </div>
       </div>
 
-      <span className="eyebrow">
-        <ShieldIcon width={14} height={14} />
+      <Badge variant="outline" className="gap-1.5 border-brand/30 bg-brand/10 text-brand">
+        <ShieldCheck className="size-3.5" />
         Private by design
-      </span>
-      <h1>Find the photos you don't need.</h1>
-      <p>
+      </Badge>
+
+      <h1 className="mt-3 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+        Find the photos you don&apos;t need.
+      </h1>
+      <p className="mt-3 max-w-xl text-pretty text-sm leading-6 text-muted-foreground">
         Scan a folder of photos, review exact and near-duplicates side by side, and move the extra
         copies to the Recycle Bin. Everything happens on your PC.
       </p>
 
-      <button type="button" className="button button--primary button--large" onClick={onChoose}>
-        <FolderIcon width={18} height={18} />
+      <Button size="lg" className="mt-6 gap-2" onClick={onChoose}>
+        <FolderOpen className="size-4" />
         Choose a photo folder
-      </button>
+      </Button>
 
-      <div className="feature-row">
-        <span>
-          <CopyIcon width={15} height={15} />
-          Exact duplicates
-        </span>
-        <span>
-          <LayersIcon width={15} height={15} />
-          Near duplicates
-        </span>
-        <span>
-          <ShieldIcon width={15} height={15} />
-          Recycle Bin safe
-        </span>
+      <div className="mt-8 grid w-full gap-3 sm:grid-cols-3">
+        {features.map((feature) => (
+          <Card key={feature.title} size="sm">
+            <CardContent className="flex flex-col items-start gap-2 text-left">
+              <span className="grid size-8 place-items-center rounded-xl bg-brand/15 text-brand">
+                {feature.icon}
+              </span>
+              <span className="text-sm font-medium">{feature.title}</span>
+              <span className="text-xs leading-5 text-muted-foreground">
+                {feature.description}
+              </span>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
-      <p className="empty-state__note">
+      <p className="mt-8 flex items-center gap-2 text-xs text-muted-foreground">
+        <ScanSearch className="size-3.5" />
         Built for large libraries — 5,000+ photos supported. No uploads, no cloud, no account.
       </p>
     </section>
@@ -615,37 +678,23 @@ function StatCard({
   accent?: boolean;
 }) {
   return (
-    <div className={`stat-card${accent ? ' stat-card--accent' : ''}`}>
-      <span className="stat-card__icon">{icon}</span>
-      <span className="stat-card__label">{label}</span>
-      <strong>{value}</strong>
-      <span className="stat-card__note">{note}</span>
-    </div>
-  );
-}
-
-function FilterTab({
-  active,
-  label,
-  count,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  count: number;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      className={`filter-tab${active ? ' is-active' : ''}`}
-      onClick={onClick}
-    >
-      {label}
-      <span>{count}</span>
-    </button>
+    <Card size="sm" className={cn('relative overflow-hidden', accent && 'ring-brand/25')}>
+      <CardContent className="flex items-start gap-3">
+        <span
+          className={cn(
+            'grid size-9 shrink-0 place-items-center rounded-2xl bg-muted text-muted-foreground',
+            accent && 'bg-brand/15 text-brand'
+          )}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{note}</p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -660,30 +709,38 @@ function NoResults({
 }) {
   if (!hasGroups) {
     return (
-      <div className="no-results">
-        <span className="no-results__icon">
-          <CheckIcon width={28} height={28} />
-        </span>
-        <h2>No duplicates found</h2>
-        <p>
-          Duplic couldn't find any matching photos at this sensitivity. Try moving the slider toward
-          “Loose” to catch more near-duplicates.
-        </p>
-      </div>
+      <Card className="border-dashed">
+        <CardContent className="flex flex-col items-center gap-3 py-14 text-center">
+          <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <Check className="size-6" />
+          </span>
+          <h2 className="text-lg font-semibold tracking-tight">No duplicates found</h2>
+          <p className="max-w-md text-sm leading-6 text-muted-foreground">
+            Duplic couldn&apos;t find any matching photos at this sensitivity. Try moving the slider
+            toward &ldquo;Loose&rdquo; to catch more near-duplicates.
+          </p>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div className="no-results">
-      <span className="no-results__icon">
-        <ImageIcon width={28} height={28} />
-      </span>
-      <h2>No {filter === 'exact' ? 'exact' : 'similar'} groups</h2>
-      <p>There are other duplicate groups in this scan.</p>
-      <button type="button" className="button button--soft" onClick={onShowAll}>
-        Show all groups
-      </button>
-    </div>
+    <Card className="border-dashed">
+      <CardContent className="flex flex-col items-center gap-3 py-14 text-center">
+        <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+          <ImageIcon className="size-6" />
+        </span>
+        <h2 className="text-lg font-semibold tracking-tight">
+          No {filter === 'exact' ? 'exact' : 'similar'} groups
+        </h2>
+        <p className="max-w-md text-sm leading-6 text-muted-foreground">
+          There are other duplicate groups in this scan.
+        </p>
+        <Button variant="secondary" onClick={onShowAll}>
+          Show all groups
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 
