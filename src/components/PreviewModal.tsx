@@ -1,4 +1,5 @@
 import type { Photo } from "../types";
+import { useRestoreFocus } from "../lib/useRestoreFocus";
 import {
   formatBytes,
   formatDateTime,
@@ -30,9 +31,14 @@ export function PreviewModal({
   onOpenOriginal,
   onShowInFolder,
 }: PreviewModalProps) {
+  useRestoreFocus();
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl gap-0 overflow-hidden p-0 sm:max-w-4xl">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] max-w-4xl gap-0 overflow-y-auto p-0 sm:max-w-4xl"
+        onCloseAutoFocus={(event) => event.preventDefault()}
+      >
         <div className="grid md:grid-cols-[1.5fr_1fr]">
           <div className="relative flex min-h-[240px] items-center justify-center bg-muted/50 md:min-h-[460px]">
             <img
@@ -50,7 +56,6 @@ export function PreviewModal({
                   <ShieldCheck className="size-3" />
                   Quality {photo.qualityScore.toFixed(0)}
                 </Badge>
-                {photo.sha256 && <Badge variant="outline">Exact match</Badge>}
               </div>
               <DialogTitle className="break-all text-lg leading-snug">
                 {photo.name}

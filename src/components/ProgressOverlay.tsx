@@ -1,4 +1,5 @@
 import type { ScanProgress } from "../types";
+import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { formatCount } from "../lib/format";
 import { Sparkles, X } from "lucide-react";
 import { Button } from "./ui/button";
@@ -18,6 +19,8 @@ interface ProgressOverlayProps {
 }
 
 export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
+  useRestoreFocus();
+
   const hasTotal = progress.total > 0;
   const percent = hasTotal
     ? Math.min(100, Math.round((progress.processed / progress.total) * 100))
@@ -30,6 +33,7 @@ export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
         className="max-w-md"
         onEscapeKeyDown={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
       >
         <DialogHeader className="items-center text-center">
           <span className="mb-2 grid size-14 place-items-center rounded-full bg-brand/15 text-brand">
@@ -41,7 +45,7 @@ export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
 
         <div className="space-y-2">
           <Progress
-            value={percent}
+            value={hasTotal ? percent : null}
             aria-label="Scan progress"
             className={hasTotal ? "" : "animate-pulse"}
           />

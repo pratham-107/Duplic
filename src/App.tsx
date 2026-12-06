@@ -353,7 +353,11 @@ function App() {
             {state && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <div className="hidden min-w-0 items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:flex">
+                  <div
+                    tabIndex={0}
+                    aria-label={`Scanned folder: ${state.root}`}
+                    className="hidden min-w-0 items-center gap-2 rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 sm:flex"
+                  >
                     <FolderOpen className="size-3.5 shrink-0" />
                     <span className="truncate">{shortPath(state.root, 44)}</span>
                   </div>

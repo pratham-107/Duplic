@@ -1,3 +1,4 @@
+import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { formatBytes, formatCount } from "../lib/format";
 import { Trash2, TriangleAlert } from "lucide-react";
 import {
@@ -27,6 +28,8 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
+  useRestoreFocus();
+
   return (
     <AlertDialog
       open
@@ -42,6 +45,7 @@ export function ConfirmDialog({
           }
           onCancel();
         }}
+        onCloseAutoFocus={(event) => event.preventDefault()}
       >
         <AlertDialogHeader>
           <AlertDialogMedia className="bg-destructive/10 text-destructive">

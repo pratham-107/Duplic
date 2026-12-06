@@ -45,7 +45,7 @@ export function GroupCard({
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-base">
+              <CardTitle role="heading" aria-level={3} className="text-base">
                 {isExact ? "Exact duplicates" : "Similar photos"}
               </CardTitle>
               <Badge variant={isExact ? "secondary" : "outline"} className="gap-1">
