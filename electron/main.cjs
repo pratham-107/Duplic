@@ -23,6 +23,7 @@ let scanGeneration = 0;
 let thumbDir = null;
 let cacheFile = null;
 let trashQueue = Promise.resolve();
+let regroupQueue = Promise.resolve();
 
 // Folders the user explicitly chose through the native picker, plus the
 // development/auto-scan folder. Scans are rejected for anything else.
@@ -185,17 +186,64 @@ async function trashFiles(paths) {
 
   if (trashed.length > 0) {
     const trashedSet = new Set(trashed);
-    const items = currentState.items.filter((item) => !trashedSet.has(item.path));
-    const groups = await buildGroups(items, currentState.threshold);
-    currentState = {
-      ...currentState,
-      items,
-      groups,
-      totalBytes: items.reduce((sum, item) => sum + item.size, 0),
-    };
+
+    // Threshold changes can publish new groups while we rebuild. Retry against
+    // the latest snapshot so the committed groups and threshold always agree.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const base = currentState;
+      const items = base.items.filter((item) => !trashedSet.has(item.path));
+      const groups = await buildGroups(items, base.threshold);
+
+      if (currentState !== base) continue;
+
+      currentState = {
+        ...base,
+        items,
+        groups,
+        totalBytes: items.reduce((sum, item) => sum + item.size, 0),
+      };
+      break;
+    }
+
+    // Guarantee the moved paths are gone even if the state never stayed still.
+    if (currentState.items.some((item) => trashedSet.has(item.path))) {
+      const items = currentState.items.filter((item) => !trashedSet.has(item.path));
+      const groups = await buildGroups(items, currentState.threshold);
+      currentState = {
+        ...currentState,
+        items,
+        groups,
+        totalBytes: items.reduce((sum, item) => sum + item.size, 0),
+      };
+    }
   }
 
   return { state: currentState, trashed, failed };
+}
+
+async function regroup(nextThreshold) {
+  if (!currentState) return null;
+
+  const threshold = Math.max(0, Math.min(32, Number(nextThreshold) || 10));
+  let base = currentState;
+
+  // A trash batch may publish newer items while grouping runs. Retry against
+  // the newer snapshot so the requested threshold is still applied.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const groups = await buildGroups(base.items, threshold);
+
+    if (currentState !== base) {
+      base = currentState;
+      continue;
+    }
+
+    currentState = { ...base, threshold, groups };
+    return currentState;
+  }
+
+  const groups = await buildGroups(currentState.items, threshold);
+  currentState = { ...currentState, threshold, groups };
+  return currentState;
 }
 
 function registerIpc() {
@@ -272,19 +320,11 @@ function registerIpc() {
     return true;
   });
 
-  ipcMain.handle('scan:regroup', async (_event, nextThreshold) => {
-    if (!currentState) return null;
-
-    const base = currentState;
-    const threshold = Math.max(0, Math.min(32, Number(nextThreshold) || 10));
-    const groups = await buildGroups(base.items, threshold);
-
-    // A trash batch may have changed the inventory while grouping ran. Never
-    // overwrite that newer state with groups built from the older snapshot.
-    if (currentState !== base) return currentState;
-
-    currentState = { ...base, threshold, groups };
-    return currentState;
+  ipcMain.handle('scan:regroup', (_event, nextThreshold) => {
+    // Serialize regroup requests so threshold changes are applied in order.
+    const run = regroupQueue.then(() => regroup(nextThreshold));
+    regroupQueue = run.catch(() => {});
+    return run;
   });
 
   ipcMain.handle('state:get', async () => currentState);

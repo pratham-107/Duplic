@@ -24,6 +24,7 @@ export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
       className="overlay overlay--progress"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="scan-progress-title"
       tabIndex={-1}
     >
       <div className="progress-card">
@@ -33,7 +34,7 @@ export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
 
         <div className="progress-card__copy">
           <span className="eyebrow">Scanning locally</span>
-          <h2>{progress.phase}</h2>
+          <h2 id="scan-progress-title">{progress.phase}</h2>
           <p>
             {hasTotal
               ? `${formatCount(progress.processed, "photo")} of ${formatCount(
