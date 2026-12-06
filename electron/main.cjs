@@ -22,8 +22,15 @@ let currentState = null;
 let scanGeneration = 0;
 let thumbDir = null;
 let cacheFile = null;
-let trashQueue = Promise.resolve();
-let regroupQueue = Promise.resolve();
+let stateQueue = Promise.resolve();
+
+// All mutations of `currentState` (scan commit, regroup, trash) run one at a
+// time so groups can never be published against a different inventory.
+function enqueueStateChange(task) {
+  const run = stateQueue.then(task);
+  stateQueue = run.catch(() => {});
+  return run;
+}
 
 // Folders the user explicitly chose through the native picker, plus the
 // development/auto-scan folder. Scans are rejected for anything else.
@@ -186,40 +193,15 @@ async function trashFiles(paths) {
 
   if (trashed.length > 0) {
     const trashedSet = new Set(trashed);
+    const items = currentState.items.filter((item) => !trashedSet.has(item.path));
+    const groups = await buildGroups(items, currentState.threshold);
 
-    // Threshold changes can publish new groups while we rebuild. Retry against
-    // the latest snapshot so the committed groups and threshold always agree.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const base = currentState;
-      const items = base.items.filter((item) => !trashedSet.has(item.path));
-      const groups = await buildGroups(items, base.threshold);
-
-      if (currentState !== base) continue;
-
-      currentState = {
-        ...base,
-        items,
-        groups,
-        totalBytes: items.reduce((sum, item) => sum + item.size, 0),
-      };
-      break;
-    }
-
-    // Guarantee the moved paths are gone even if the state never stayed still.
-    if (currentState.items.some((item) => trashedSet.has(item.path))) {
-      const base = currentState;
-      const items = base.items.filter((item) => !trashedSet.has(item.path));
-      const groups = await buildGroups(items, base.threshold);
-
-      if (currentState === base) {
-        currentState = {
-          ...base,
-          items,
-          groups,
-          totalBytes: items.reduce((sum, item) => sum + item.size, 0),
-        };
-      }
-    }
+    currentState = {
+      ...currentState,
+      items,
+      groups,
+      totalBytes: items.reduce((sum, item) => sum + item.size, 0),
+    };
   }
 
   return { state: currentState, trashed, failed };
@@ -228,16 +210,9 @@ async function trashFiles(paths) {
 async function regroup(nextThreshold) {
   if (!currentState) return null;
 
-  const base = currentState;
   const threshold = Math.max(0, Math.min(32, Number(nextThreshold) || 10));
-  const groups = await buildGroups(base.items, threshold);
-
-  // If a scan or trash batch published a newer inventory while we grouped,
-  // this request belongs to the old library. Drop it instead of pairing stale
-  // groups with the new inventory; the renderer re-requests on the new scan.
-  if (currentState !== base) return currentState;
-
-  currentState = { ...base, threshold, groups };
+  const groups = await buildGroups(currentState.items, threshold);
+  currentState = { ...currentState, threshold, groups };
   return currentState;
 }
 
@@ -282,26 +257,34 @@ function registerIpc() {
         return { cancelled: true };
       }
 
-      let items = result.items;
-      let groups = result.groups;
-      let totalBytes = result.totalBytes;
+      // Serialize the commit with trash/regroup so the published inventory and
+      // its groups always come from the same filesystem snapshot.
+      return await enqueueStateChange(async () => {
+        if (generation !== scanGeneration) {
+          return { cancelled: true };
+        }
 
-      if (trashedPaths.size > 0) {
-        const filtered = items.filter((item) => !trashedPaths.has(item.path));
+        let items = result.items;
+        let groups = result.groups;
+        let totalBytes = result.totalBytes;
 
-        if (filtered.length !== items.length) {
-          items = filtered;
-          totalBytes = items.reduce((sum, item) => sum + item.size, 0);
-          groups = await buildGroups(items, result.threshold);
+        if (trashedPaths.size > 0) {
+          const filtered = items.filter((item) => !trashedPaths.has(item.path));
 
-          if (generation !== scanGeneration) {
-            return { cancelled: true };
+          if (filtered.length !== items.length) {
+            items = filtered;
+            totalBytes = items.reduce((sum, item) => sum + item.size, 0);
+            groups = await buildGroups(items, result.threshold);
           }
         }
-      }
 
-      currentState = { ...result, items, groups, totalBytes };
-      return currentState;
+        if (generation !== scanGeneration) {
+          return { cancelled: true };
+        }
+
+        currentState = { ...result, items, groups, totalBytes };
+        return currentState;
+      });
     } catch (error) {
       if (error && error.code === 'CANCELLED') {
         return { cancelled: true };
@@ -315,22 +298,15 @@ function registerIpc() {
     return true;
   });
 
-  ipcMain.handle('scan:regroup', (_event, nextThreshold) => {
-    // Serialize regroup requests so threshold changes are applied in order.
-    const run = regroupQueue.then(() => regroup(nextThreshold));
-    regroupQueue = run.catch(() => {});
-    return run;
-  });
+  ipcMain.handle('scan:regroup', (_event, nextThreshold) =>
+    enqueueStateChange(() => regroup(nextThreshold))
+  );
 
   ipcMain.handle('state:get', async () => currentState);
 
-  ipcMain.handle('photos:trash', (_event, paths) => {
-    // Serialize trash batches so two requests cannot each remove the copy the
-    // other request relies on.
-    const run = trashQueue.then(() => trashFiles(paths));
-    trashQueue = run.catch(() => {});
-    return run;
-  });
+  ipcMain.handle('photos:trash', (_event, paths) =>
+    enqueueStateChange(() => trashFiles(paths))
+  );
 
   ipcMain.handle('photos:open', async (_event, filePath) => {
     if (!allowedPaths().has(filePath)) return false;
