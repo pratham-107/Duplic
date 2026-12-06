@@ -207,14 +207,18 @@ async function trashFiles(paths) {
 
     // Guarantee the moved paths are gone even if the state never stayed still.
     if (currentState.items.some((item) => trashedSet.has(item.path))) {
-      const items = currentState.items.filter((item) => !trashedSet.has(item.path));
-      const groups = await buildGroups(items, currentState.threshold);
-      currentState = {
-        ...currentState,
-        items,
-        groups,
-        totalBytes: items.reduce((sum, item) => sum + item.size, 0),
-      };
+      const base = currentState;
+      const items = base.items.filter((item) => !trashedSet.has(item.path));
+      const groups = await buildGroups(items, base.threshold);
+
+      if (currentState === base) {
+        currentState = {
+          ...base,
+          items,
+          groups,
+          totalBytes: items.reduce((sum, item) => sum + item.size, 0),
+        };
+      }
     }
   }
 
@@ -224,25 +228,16 @@ async function trashFiles(paths) {
 async function regroup(nextThreshold) {
   if (!currentState) return null;
 
+  const base = currentState;
   const threshold = Math.max(0, Math.min(32, Number(nextThreshold) || 10));
-  let base = currentState;
+  const groups = await buildGroups(base.items, threshold);
 
-  // A trash batch may publish newer items while grouping runs. Retry against
-  // the newer snapshot so the requested threshold is still applied.
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const groups = await buildGroups(base.items, threshold);
+  // If a scan or trash batch published a newer inventory while we grouped,
+  // this request belongs to the old library. Drop it instead of pairing stale
+  // groups with the new inventory; the renderer re-requests on the new scan.
+  if (currentState !== base) return currentState;
 
-    if (currentState !== base) {
-      base = currentState;
-      continue;
-    }
-
-    currentState = { ...base, threshold, groups };
-    return currentState;
-  }
-
-  const groups = await buildGroups(currentState.items, threshold);
-  currentState = { ...currentState, threshold, groups };
+  currentState = { ...base, threshold, groups };
   return currentState;
 }
 
