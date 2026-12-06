@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { Photo } from "../types";
+import { useModalFocus } from "../lib/useModalFocus";
 import {
   formatBytes,
   formatDateTime,
@@ -26,6 +27,9 @@ export function PreviewModal({
   onOpenOriginal,
   onShowInFolder,
 }: PreviewModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(dialogRef);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -42,10 +46,12 @@ export function PreviewModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="preview-modal"
         role="dialog"
         aria-modal="true"
         aria-label={`Preview ${photo.name}`}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <button

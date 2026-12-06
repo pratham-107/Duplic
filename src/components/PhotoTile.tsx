@@ -28,6 +28,10 @@ export function PhotoTile({
       title={photo.path}
       onClick={() => onPreview(photo)}
       onKeyDown={(event) => {
+        // Let the checkbox keep Space/Enter when it has focus; only the tile
+        // itself should open the preview.
+        if (event.target !== event.currentTarget) return;
+
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onPreview(photo);

@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useModalFocus } from "../lib/useModalFocus";
 import { formatBytes, formatCount } from "../lib/format";
 import { TrashIcon, WarningIcon } from "./Icons";
 
@@ -17,6 +18,9 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(dialogRef);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) onCancel();
@@ -33,10 +37,12 @@ export function ConfirmDialog({
       onClick={busy ? undefined : onCancel}
     >
       <div
+        ref={dialogRef}
         className="confirm-dialog"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="confirm-dialog__icon">

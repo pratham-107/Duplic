@@ -53,8 +53,11 @@ function signatureFor(stat) {
   return `${stat.size}:${Math.floor(stat.mtimeMs)}`;
 }
 
-function thumbNameFor(filePath) {
-  return crypto.createHash('sha1').update(filePath).digest('hex') + '.webp';
+function thumbNameFor(filePath, signature) {
+  // Include the file signature (size + mtime) so an edited photo gets a new
+  // thumbnail URL instead of serving stale immutable bytes from the renderer.
+  const seed = signature ? `${filePath}|${signature}` : filePath;
+  return crypto.createHash('sha1').update(seed).digest('hex') + '.webp';
 }
 
 function idFor(filePath) {
@@ -65,16 +68,24 @@ async function ensureDir(dir) {
   await fsp.mkdir(dir, { recursive: true });
 }
 
-async function walkImages(root) {
+async function walkImages(root, isCancelled = () => false) {
   const found = [];
 
-  async function walk(dir) {
+  async function walk(dir, isRoot) {
+    if (isCancelled()) throw new CancelledError();
+
     let entries;
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      // The chosen root must be readable, otherwise the scan would silently
+      // replace previous results with an empty library. Subdirectories are
+      // allowed to fail so one protected folder doesn't abort the scan.
+      if (isRoot) throw error;
       return;
     }
+
+    if (isCancelled()) throw new CancelledError();
 
     for (const entry of entries) {
       if (entry.isSymbolicLink()) continue;
@@ -83,14 +94,14 @@ async function walkImages(root) {
 
       if (entry.isDirectory()) {
         if (SKIP_DIRECTORIES.has(entry.name)) continue;
-        await walk(fullPath);
+        await walk(fullPath, false);
       } else if (entry.isFile() && isSupportedImage(entry.name)) {
         found.push(fullPath);
       }
     }
   }
 
-  await walk(root);
+  await walk(root, true);
   return found;
 }
 
@@ -125,6 +136,7 @@ async function readTakenAt(buffer, fallback) {
 async function computeDhash(image) {
   const { data } = await image
     .resize(9, 8, { fit: 'fill' })
+    .removeAlpha()
     .grayscale()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -152,6 +164,7 @@ async function computeDhash(image) {
 async function computeSharpness(image) {
   const { data, info } = await image
     .resize(256, 256, { fit: 'inside', withoutEnlargement: true })
+    .removeAlpha()
     .grayscale()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -193,7 +206,7 @@ function qualityScoreFor(width, height, sharpness) {
 }
 
 async function analyzeImage(file, needExactHash, ctx) {
-  const thumbName = thumbNameFor(file.path);
+  const thumbName = thumbNameFor(file.path, file.signature);
   const thumbPath = path.join(ctx.thumbDir, thumbName);
   const cached = ctx.cache.entries[file.path];
 
@@ -222,15 +235,22 @@ async function analyzeImage(file, needExactHash, ctx) {
   }
 
   const base = sharp(buffer, { failOn: 'none', limitInputPixels: 268402689 }).rotate();
-  const thumbTempPath = `${thumbPath}.tmp`;
+  const thumbTempPath = `${thumbPath}.${process.pid}.${crypto
+    .randomBytes(6)
+    .toString('hex')}.tmp`;
 
-  await base
-    .clone()
-    .resize(THUMB_SIZE, THUMB_SIZE, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toFile(thumbTempPath);
+  try {
+    await base
+      .clone()
+      .resize(THUMB_SIZE, THUMB_SIZE, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toFile(thumbTempPath);
 
-  await fsp.rename(thumbTempPath, thumbPath);
+    await fsp.rename(thumbTempPath, thumbPath);
+  } finally {
+    // Each writer owns its staging file; never leave partial thumbnails behind.
+    await fsp.rm(thumbTempPath, { force: true }).catch(() => {});
+  }
 
   const dhash = await computeDhash(base.clone());
   const sharpness = await computeSharpness(base.clone());
@@ -304,7 +324,8 @@ function makeGroup(members, kind) {
   };
 }
 
-function buildGroups(items, threshold) {
+async function buildGroups(items, threshold, options = {}) {
+  const { isCancelled = () => false } = options;
   const usable = items.filter(
     (item) =>
       typeof item.dhash === 'string' &&
@@ -362,6 +383,8 @@ function buildGroups(items, threshold) {
   }
 
   for (let i = 0; i < count; i += 1) {
+    if (isCancelled()) throw new CancelledError();
+
     for (let j = i + 1; j < count; j += 1) {
       const maxAspect = Math.max(aspects[i], aspects[j]);
       if (maxAspect <= 0) continue;
@@ -372,6 +395,12 @@ function buildGroups(items, threshold) {
       if (hammingDistance(words[i], words[j]) <= threshold) {
         union(i, j);
       }
+    }
+
+    // The pair search is O(n^2). Yield regularly so the Electron main process
+    // can still service IPC and observe cancellation on large libraries.
+    if ((i & 255) === 255) {
+      await new Promise((resolve) => setImmediate(resolve));
     }
   }
 
@@ -418,9 +447,16 @@ async function loadCache(cacheFile) {
 }
 
 async function saveCache(cacheFile, cache) {
-  const tempFile = `${cacheFile}.tmp`;
-  await fsp.writeFile(tempFile, JSON.stringify(cache), 'utf8');
-  await fsp.rename(tempFile, cacheFile);
+  const tempFile = `${cacheFile}.${process.pid}.${crypto
+    .randomBytes(6)
+    .toString('hex')}.tmp`;
+
+  try {
+    await fsp.writeFile(tempFile, JSON.stringify(cache), 'utf8');
+    await fsp.rename(tempFile, cacheFile);
+  } finally {
+    await fsp.rm(tempFile, { force: true }).catch(() => {});
+  }
 }
 
 async function mapLimit(items, limit, worker) {
@@ -453,7 +489,7 @@ async function scanFolder(root, options) {
   const cache = await loadCache(cacheFile);
 
   onProgress({ phase: 'Finding photos', processed: 0, total: 0 });
-  const paths = await walkImages(root);
+  const paths = await walkImages(root, isCancelled);
 
   if (isCancelled()) throw new CancelledError();
 
@@ -530,13 +566,19 @@ async function scanFolder(root, options) {
       }
     });
   } finally {
-    await saveCache(cacheFile, cache);
+    // A cache write failure must not discard usable scan results or mask a
+    // cancellation. The scan can always be re-analyzed next time.
+    try {
+      await saveCache(cacheFile, cache);
+    } catch {
+      // Intentionally ignored; caching is an optimization.
+    }
   }
 
   if (isCancelled()) throw new CancelledError();
 
   onProgress({ phase: 'Grouping duplicates', processed: files.length, total: files.length });
-  const groups = buildGroups(items, threshold);
+  const groups = await buildGroups(items, threshold, { isCancelled });
   const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
 
   return {

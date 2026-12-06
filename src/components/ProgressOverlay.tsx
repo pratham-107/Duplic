@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import type { ScanProgress } from "../types";
+import { useModalFocus } from "../lib/useModalFocus";
 import { formatCount } from "../lib/format";
 import { CloseIcon, SparkleIcon } from "./Icons";
 
@@ -8,13 +10,22 @@ interface ProgressOverlayProps {
 }
 
 export function ProgressOverlay({ progress, onCancel }: ProgressOverlayProps) {
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useModalFocus(overlayRef);
+
   const hasTotal = progress.total > 0;
   const percent = hasTotal
     ? Math.min(100, Math.round((progress.processed / progress.total) * 100))
     : 0;
 
   return (
-    <div className="overlay overlay--progress" role="dialog" aria-modal="true">
+    <div
+      ref={overlayRef}
+      className="overlay overlay--progress"
+      role="dialog"
+      aria-modal="true"
+      tabIndex={-1}
+    >
       <div className="progress-card">
         <div className="progress-card__icon">
           <SparkleIcon width={26} height={26} />

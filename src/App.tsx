@@ -89,7 +89,11 @@ function App() {
         const nextState = await window.duplic.regroup(threshold);
         if (nextState && requestId === regroupRequest.current) {
           setState(nextState);
-          const validIds = new Set(nextState.items.map((item) => item.id));
+          // Only photos that still belong to a duplicate group can be deleted.
+          // A stricter threshold may remove a selected photo from every group.
+          const validIds = new Set(
+            nextState.groups.flatMap((group) => group.members.map((member) => member.id))
+          );
           setSelectedIds((previous) => {
             const next = new Set<string>();
             for (const id of previous) {

@@ -16,7 +16,7 @@ A local-first Windows desktop app for finding and safely removing duplicate and 
 ## Requirements
 
 - Windows 10/11
-- Node.js 22+ (developed with Node 26)
+- Node.js 22.12+ (developed with Node 26)
 - npm
 
 ## Run in development

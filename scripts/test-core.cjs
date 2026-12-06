@@ -111,6 +111,24 @@ async function main() {
     throw new Error("Cached scan produced different groups.");
   }
 
+  // Compare actual group membership, not only counts: a regression that drops
+  // a member could keep the group count identical.
+  const signature = (group) =>
+    `${group.kind}:${group.members
+      .map((item) => item.name)
+      .sort()
+      .join("|")}`;
+  const firstGroups = first.groups.map(signature).sort();
+  const secondGroups = second.groups.map(signature).sort();
+
+  if (JSON.stringify(firstGroups) !== JSON.stringify(secondGroups)) {
+    throw new Error(
+      `Cached scan produced different group membership.\n  first:  ${firstGroups.join(
+        ", ",
+      )}\n  second: ${secondGroups.join(", ")}`,
+    );
+  }
+
   console.log("\nCore test passed.");
   await fsp.rm(root, { recursive: true, force: true });
 }

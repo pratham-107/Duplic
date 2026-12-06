@@ -22,6 +22,22 @@ let currentState = null;
 let scanGeneration = 0;
 let thumbDir = null;
 let cacheFile = null;
+let trashQueue = Promise.resolve();
+
+// Folders the user explicitly chose through the native picker, plus the
+// development/auto-scan folder. Scans are rejected for anything else.
+const approvedRoots = new Set();
+// Paths moved to the Recycle Bin while a scan is running, so the scan cannot
+// republish them from its older filesystem snapshot.
+const trashedPaths = new Set();
+
+function normalizeRoot(root) {
+  return path.resolve(root).toLowerCase();
+}
+
+function approveRoot(root) {
+  if (typeof root === 'string' && root) approvedRoots.add(normalizeRoot(root));
+}
 
 function createWindow() {
   const display = screen.getPrimaryDisplay();
@@ -95,6 +111,93 @@ function allowedPaths() {
   return new Set((currentState ? currentState.items : []).map((item) => item.path));
 }
 
+async function trashFiles(paths) {
+  if (!currentState) {
+    return { state: null, trashed: [], failed: [] };
+  }
+
+  // A trash batch invalidates any scan already in flight so it cannot publish
+  // a snapshot that still contains the files we are about to move.
+  scanGeneration += 1;
+
+  const allowed = allowedPaths();
+  const itemsByPath = new Map(currentState.items.map((item) => [item.path, item]));
+  const groupedIds = new Set(
+    currentState.groups.flatMap((group) => group.members.map((member) => member.id))
+  );
+  const trashed = [];
+  const failed = [];
+  const candidates = [];
+
+  for (const filePath of Array.isArray(paths) ? paths : []) {
+    if (typeof filePath !== 'string' || !allowed.has(filePath)) {
+      failed.push({ path: String(filePath), error: 'File is not part of the current scan.' });
+      continue;
+    }
+
+    const item = itemsByPath.get(filePath);
+
+    if (!item || !groupedIds.has(item.id)) {
+      failed.push({
+        path: filePath,
+        error: 'Photo is no longer part of a duplicate group.',
+      });
+      continue;
+    }
+
+    candidates.push(item);
+  }
+
+  // Enforce "keep at least one photo per group" in the main process, not only
+  // in the renderer where the selection UI happens to live.
+  const requestedIds = new Set(candidates.map((item) => item.id));
+  for (const group of currentState.groups) {
+    if (group.members.every((member) => requestedIds.has(member.id))) {
+      throw new Error('Keep at least one photo in every group before deleting.');
+    }
+  }
+
+  for (const item of candidates) {
+    try {
+      const stat = await fs.promises.stat(item.path);
+
+      if (
+        stat.size !== item.size ||
+        Math.floor(stat.mtimeMs) !== Math.floor(item.mtimeMs)
+      ) {
+        failed.push({
+          path: item.path,
+          error: 'This file changed since the scan. Rescan before deleting it.',
+        });
+        continue;
+      }
+
+      await shell.trashItem(item.path);
+      trashed.push(item.path);
+      trashedPaths.add(item.path);
+    } catch (error) {
+      failed.push({
+        path: item.path,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  if (trashed.length > 0) {
+    const trashedSet = new Set(trashed);
+    const items = currentState.items.filter((item) => !trashedSet.has(item.path));
+    const groups = await buildGroups(items, currentState.threshold);
+    currentState = {
+      ...currentState,
+      items,
+      groups,
+      totalBytes: items.reduce((sum, item) => sum + item.size, 0),
+    };
+  }
+
+  return { state: currentState, trashed, failed };
+}
+
 function registerIpc() {
   ipcMain.handle('dialog:selectFolder', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -102,7 +205,10 @@ function registerIpc() {
       properties: ['openDirectory'],
     });
 
-    return result.canceled ? null : result.filePaths[0];
+    if (result.canceled || !result.filePaths[0]) return null;
+
+    approveRoot(result.filePaths[0]);
+    return result.filePaths[0];
   });
 
   ipcMain.handle('scan:start', async (_event, payload) => {
@@ -113,6 +219,11 @@ function registerIpc() {
       throw new Error('No folder was selected.');
     }
 
+    if (!approvedRoots.has(normalizeRoot(root))) {
+      throw new Error('Choose a folder with the folder picker before scanning.');
+    }
+
+    trashedPaths.clear();
     const generation = ++scanGeneration;
 
     try {
@@ -128,8 +239,26 @@ function registerIpc() {
         return { cancelled: true };
       }
 
-      currentState = result;
-      return result;
+      let items = result.items;
+      let groups = result.groups;
+      let totalBytes = result.totalBytes;
+
+      if (trashedPaths.size > 0) {
+        const filtered = items.filter((item) => !trashedPaths.has(item.path));
+
+        if (filtered.length !== items.length) {
+          items = filtered;
+          totalBytes = items.reduce((sum, item) => sum + item.size, 0);
+          groups = await buildGroups(items, result.threshold);
+
+          if (generation !== scanGeneration) {
+            return { cancelled: true };
+          }
+        }
+      }
+
+      currentState = { ...result, items, groups, totalBytes };
+      return currentState;
     } catch (error) {
       if (error && error.code === 'CANCELLED') {
         return { cancelled: true };
@@ -146,70 +275,26 @@ function registerIpc() {
   ipcMain.handle('scan:regroup', async (_event, nextThreshold) => {
     if (!currentState) return null;
 
+    const base = currentState;
     const threshold = Math.max(0, Math.min(32, Number(nextThreshold) || 10));
-    const groups = buildGroups(currentState.items, threshold);
-    currentState = { ...currentState, threshold, groups };
+    const groups = await buildGroups(base.items, threshold);
+
+    // A trash batch may have changed the inventory while grouping ran. Never
+    // overwrite that newer state with groups built from the older snapshot.
+    if (currentState !== base) return currentState;
+
+    currentState = { ...base, threshold, groups };
     return currentState;
   });
 
   ipcMain.handle('state:get', async () => currentState);
 
-  ipcMain.handle('photos:trash', async (_event, paths) => {
-    if (!currentState) {
-      return { state: null, trashed: [], failed: [] };
-    }
-
-    const allowed = allowedPaths();
-    const itemsByPath = new Map(currentState.items.map((item) => [item.path, item]));
-    const trashed = [];
-    const failed = [];
-
-    for (const filePath of Array.isArray(paths) ? paths : []) {
-      if (typeof filePath !== 'string' || !allowed.has(filePath)) {
-        failed.push({ path: String(filePath), error: 'File is not part of the current scan.' });
-        continue;
-      }
-
-      const item = itemsByPath.get(filePath);
-
-      try {
-        const stat = await fs.promises.stat(filePath);
-
-        if (
-          !item ||
-          stat.size !== item.size ||
-          Math.floor(stat.mtimeMs) !== Math.floor(item.mtimeMs)
-        ) {
-          failed.push({
-            path: filePath,
-            error: 'This file changed since the scan. Rescan before deleting it.',
-          });
-          continue;
-        }
-
-        await shell.trashItem(filePath);
-        trashed.push(filePath);
-      } catch (error) {
-        failed.push({
-          path: filePath,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    if (trashed.length > 0) {
-      const trashedSet = new Set(trashed);
-      const items = currentState.items.filter((item) => !trashedSet.has(item.path));
-      const groups = buildGroups(items, currentState.threshold);
-      currentState = {
-        ...currentState,
-        items,
-        groups,
-        totalBytes: items.reduce((sum, item) => sum + item.size, 0),
-      };
-    }
-
-    return { state: currentState, trashed, failed };
+  ipcMain.handle('photos:trash', (_event, paths) => {
+    // Serialize trash batches so two requests cannot each remove the copy the
+    // other request relies on.
+    const run = trashQueue.then(() => trashFiles(paths));
+    trashQueue = run.catch(() => {});
+    return run;
   });
 
   ipcMain.handle('photos:open', async (_event, filePath) => {
@@ -229,6 +314,10 @@ app.whenReady().then(async () => {
   thumbDir = path.join(app.getPath('userData'), 'thumbnails');
   cacheFile = path.join(app.getPath('userData'), 'cache.json');
   await fs.promises.mkdir(thumbDir, { recursive: true });
+
+  // Development/auto-scan folders are explicit grants, like the native picker.
+  const startFolder = process.env.DUPLIC_START_FOLDER;
+  if (startFolder) approveRoot(startFolder);
 
   protocol.handle('duplic-thumb', async (request) => {
     try {
